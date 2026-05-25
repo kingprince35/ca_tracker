@@ -31,3 +31,22 @@ def decode_access_token(token: str) -> Optional[dict]:
         return jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
     except JWTError:
         return None
+
+
+def create_reset_token(user_id: int) -> str:
+    data = {
+        "sub": str(user_id),
+        "type": "password_reset",
+        "exp": datetime.utcnow() + timedelta(minutes=15),
+    }
+    return jwt.encode(data, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
+
+
+def decode_reset_token(token: str) -> Optional[int]:
+    try:
+        payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
+        if payload.get("type") != "password_reset":
+            return None
+        return int(payload.get("sub"))
+    except JWTError:
+        return None

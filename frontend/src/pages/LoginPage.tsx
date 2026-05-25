@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "@/context/AuthContext";
 import { Button, FormField, Input, ErrorMessage } from "@/components/ui";
 
@@ -57,6 +57,11 @@ export default function LoginPage() {
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="Enter your password"
               />
+              <div className="flex justify-end mt-1">
+                <Link to="/forgot-password" className="text-xs text-brand-500 hover:underline">
+                  Forgot password?
+                </Link>
+              </div>
             </FormField>
 
             {error && <div className="mb-3"><ErrorMessage message={error} /></div>}
@@ -68,6 +73,10 @@ export default function LoginPage() {
 
           <p className="text-xs text-gray-400 text-center mt-4">
             Contact your firm admin if you have trouble logging in.
+          </p>
+          <p className="text-xs text-gray-400 text-center mt-2">
+            New CA firm?{" "}
+            <Link to="/register" className="text-brand-500 hover:underline">Register here</Link>
           </p>
         </div>
       </div>

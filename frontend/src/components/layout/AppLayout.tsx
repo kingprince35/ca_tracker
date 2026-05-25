@@ -1,10 +1,12 @@
 import { useState } from "react";
 import { NavLink, useNavigate } from "react-router-dom";
 import { useAuth } from "@/context/AuthContext";
+import { ChatAssistant } from "@/components/assistant/ChatAssistant";
 
 const NAV_ITEMS = [
+  { path: "/superadmin", label: "All Firms", superAdminOnly: true },
   { path: "/dashboard", label: "Dashboard", adminOnly: false },
-  { path: "/clients", label: "Clients", adminOnly: false },
+  { path: "/clients", label: "Clients", adminOnly: false, hideForClient: true },
   { path: "/compliance", label: "Compliance", adminOnly: false },
   { path: "/tasks", label: "Tasks", clientOnly: false, hideForClient: true },
   { path: "/queries", label: "Queries", adminOnly: false },
@@ -33,6 +35,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
   };
 
   const visibleItems = NAV_ITEMS.filter((item) => {
+    if (item.superAdminOnly && user?.role !== "super_admin") return false;
     if (item.adminOnly && !isAdmin) return false;
     if (item.hideForClient && isClient) return false;
     return true;
@@ -118,6 +121,8 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
       <main className="flex-1 p-6 overflow-y-auto min-w-0">
         {children}
       </main>
+
+      <ChatAssistant />
     </div>
   );
 }

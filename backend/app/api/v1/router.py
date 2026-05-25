@@ -12,6 +12,8 @@ from app.api.v1.endpoints.other import (
     dashboard_router,
     audit_router,
 )
+from app.api.v1.endpoints.assistant import router as assistant_router
+from app.api.v1.endpoints.superadmin import router as superadmin_router
 
 api_router = APIRouter()
 
@@ -25,3 +27,5 @@ api_router.include_router(documents_router)
 api_router.include_router(export_router)
 api_router.include_router(dashboard_router)
 api_router.include_router(audit_router)
+api_router.include_router(assistant_router)
+api_router.include_router(superadmin_router)

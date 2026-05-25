@@ -53,9 +53,12 @@ staff1 = get_or_create_staff("Rahul Sharma",   "rahul.sharma@demo.com")
 staff2 = get_or_create_staff("Priya Mehta",    "priya.mehta@demo.com")
 staff3 = get_or_create_staff("Amit Desai",     "amit.desai@demo.com")
 
+# ── Client user (linked to Patel Industries) ───────────────────────────────────
+client_user = get_or_create_staff("Suresh Patel", "suresh.patel@demo.com", role=UserRole.client)
+
 # ── Clients ────────────────────────────────────────────────────────────────────
 CLIENTS_DATA = [
-    dict(name="Patel Industries Pvt Ltd",   pan="AABCP1234M", gstin="24AABCP1234M1Z5", business_type="Private Ltd",    contact_person="Suresh Patel",   phone="9876541230", email="accounts@patelindustries.com", city="Ahmedabad",  state="Gujarat",       assigned_to=staff1),
+    dict(name="Patel Industries Pvt Ltd",   pan="AABCP1234M", gstin="24AABCP1234M1Z5", business_type="Private Ltd",    contact_person="Suresh Patel",   phone="9876541230", email="neel.desai@cygnet.one", city="Ahmedabad",  state="Gujarat",       assigned_to=staff1),
     dict(name="Sharma Trading Co",          pan="BXMPS5678K", gstin="08BXMPS5678K1ZA", business_type="Partnership",    contact_person="Vijay Sharma",   phone="9812345670", email="sharma.trading@gmail.com",    city="Jaipur",     state="Rajasthan",     assigned_to=staff1),
     dict(name="Mehta & Associates LLP",     pan="CKMPA9012F", gstin="27CKMPA9012F1Z3", business_type="LLP",            contact_person="Rakesh Mehta",   phone="9823456780", email="mehta.llp@outlook.com",       city="Mumbai",     state="Maharashtra",   assigned_to=staff2),
     dict(name="Gupta Constructions Ltd",    pan="DFGPC3456H", gstin="29DFGPC3456H1Z1", business_type="Public Ltd",     contact_person="Anita Gupta",    phone="9834567890", email="anita@guptaconstructions.in", city="Bangalore",  state="Karnataka",     assigned_to=staff2),
@@ -88,6 +91,12 @@ for cd in CLIENTS_DATA:
     db.flush()
     client_objs.append(c)
     print(f"  Created client: {cd['name']}")
+
+# ── Link the demo client user to Patel Industries ─────────────────────────────
+patel_client = client_objs[0]
+if patel_client.client_user_id != client_user.id:
+    patel_client.client_user_id = client_user.id
+    db.flush()
 
 # ── Compliance records ─────────────────────────────────────────────────────────
 COMPLIANCE_RECORDS = [
@@ -248,8 +257,10 @@ db.close()
 
 print("\nDemo data seeded successfully!")
 print("\nDemo login credentials:")
-print(f"  Admin   : {admin_email}  /  (your existing password)")
-print(f"  Staff 1 : rahul.sharma@demo.com  /  Demo@1234")
-print(f"  Staff 2 : priya.mehta@demo.com   /  Demo@1234")
-print(f"  Staff 3 : amit.desai@demo.com    /  Demo@1234")
+print(f"  Super Admin : (set during create_super_admin.py)")
+print(f"  Firm Admin  : {admin_email}  /  (your existing admin password)")
+print(f"  Staff 1     : rahul.sharma@demo.com  /  Demo@1234")
+print(f"  Staff 2     : priya.mehta@demo.com   /  Demo@1234")
+print(f"  Staff 3     : amit.desai@demo.com    /  Demo@1234")
+print(f"  Client      : suresh.patel@demo.com  /  Demo@1234  (sees Patel Industries only)")
 print("\nTo remove all demo data: python scripts/clear_demo.py")

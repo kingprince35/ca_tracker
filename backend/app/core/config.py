@@ -30,6 +30,15 @@ class Settings(BaseSettings):
     # Firm
     DEFAULT_FIRM_NAME: str = "CA Firm"
 
+    # Registration — set a secret code to allow self-registration; leave empty to disable
+    REGISTRATION_CODE: str = ""
+
+    # Frontend
+    FRONTEND_URL: str = "http://localhost:5173"
+
+    # AI Assistant
+    GROQ_API_KEY: str = ""
+
     @property
     def allowed_origins_list(self) -> List[str]:
         return [o.strip() for o in self.ALLOWED_ORIGINS.split(",") if o.strip()]

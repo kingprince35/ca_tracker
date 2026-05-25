@@ -1,6 +1,6 @@
 // ── TasksPage ──────────────────────────────────────────────────────────────────
 import { useState, useEffect, useCallback } from "react";
-import { tasksApi, queriesApi, usersApi, clientsApi, documentsApi, auditApi } from "@/services/api";
+import { tasksApi, queriesApi, usersApi, clientsApi, documentsApi, auditApi, assistantApi } from "@/services/api";
 import { useAuth } from "@/context/AuthContext";
 import {
   PageHeader, Button, Card, Table, Badge, SearchBar, Modal,
@@ -133,6 +133,7 @@ export function QueriesPage() {
   const [replyText, setReplyText] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [suggestingReply, setSuggestingReply] = useState(false);
 
   const PAGE_SIZE = 20;
 
@@ -170,6 +171,19 @@ export function QueriesPage() {
 
   const resolve = async (id: number) => {
     try { await queriesApi.resolve(id); setViewItem(null); load(); } catch { alert("Failed."); }
+  };
+
+  const suggestReply = async () => {
+    if (!viewItem) return;
+    setSuggestingReply(true);
+    try {
+      const res = await assistantApi.suggestReply(viewItem.id);
+      setReplyText(res.data.suggested_reply);
+    } catch (e: any) {
+      alert(e?.response?.data?.detail || "Could not generate suggestion.");
+    } finally {
+      setSuggestingReply(false);
+    }
   };
 
   const columns = [
@@ -229,6 +243,11 @@ export function QueriesPage() {
           {(isAdmin || isStaff) && viewItem.status !== "Resolved" && (
             <div>
               <FormField label="Your Reply">
+                <div className="flex justify-end mb-1">
+                  <Button size="sm" variant="ghost" onClick={suggestReply} disabled={suggestingReply}>
+                    {suggestingReply ? "Generating..." : "✨ Suggest Reply"}
+                  </Button>
+                </div>
                 <Textarea value={replyText} onChange={(e) => setReplyText(e.target.value)} placeholder="Type your reply to the client..." />
               </FormField>
               <div className="flex justify-end gap-2">
@@ -245,6 +264,7 @@ export function QueriesPage() {
 
 // ── TeamPage ───────────────────────────────────────────────────────────────────
 export function TeamPage() {
+  const { user: currentUser } = useAuth();
   const confirm = useConfirm();
   const [users, setUsers] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -253,6 +273,11 @@ export function TeamPage() {
   const [form, setForm] = useState<any>({});
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [resetTarget, setResetTarget] = useState<any>(null);
+  const [resetPw, setResetPw] = useState("");
+  const [resetPwConfirm, setResetPwConfirm] = useState("");
+  const [resetError, setResetError] = useState("");
+  const [resetSaving, setResetSaving] = useState(false);
 
   const load = async () => {
     setLoading(true);
@@ -283,6 +308,20 @@ export function TeamPage() {
     try { await usersApi.deactivate(u.id); load(); } catch (e: any) { alert(e?.response?.data?.detail || "Failed."); }
   };
 
+  const openResetPw = (u: any) => { setResetTarget(u); setResetPw(""); setResetPwConfirm(""); setResetError(""); };
+
+  const doResetPw = async () => {
+    if (resetPw.length < 8) { setResetError("Password must be at least 8 characters."); return; }
+    if (resetPw !== resetPwConfirm) { setResetError("Passwords do not match."); return; }
+    setResetSaving(true); setResetError("");
+    try {
+      await usersApi.resetPassword(resetTarget.id, resetPw);
+      setResetTarget(null);
+      alert(`Password reset successfully for ${resetTarget.name}.`);
+    } catch (e: any) { setResetError(e?.response?.data?.detail || "Failed to reset password."); }
+    finally { setResetSaving(false); }
+  };
+
   const ROLE_LABELS: Record<string, string> = { firm_admin: "Firm Admin", staff: "Staff", client: "Client", super_admin: "Super Admin" };
 
   const columns = [
@@ -294,9 +333,14 @@ export function TeamPage() {
     {
       key: "id", label: "Actions",
       render: (_: any, r: any) => (
-        <div className="flex gap-2">
+        <div className="flex gap-2 flex-wrap">
           <Button size="sm" variant="secondary" onClick={() => openEdit(r)}>Edit</Button>
-          {r.is_active && <Button size="sm" variant="danger" onClick={() => deactivate(r)}>Deactivate</Button>}
+          {r.id !== currentUser?.id && (
+            <Button size="sm" variant="ghost" onClick={() => openResetPw(r)}>Reset Password</Button>
+          )}
+          {r.is_active && r.id !== currentUser?.id && (
+            <Button size="sm" variant="danger" onClick={() => deactivate(r)}>Deactivate</Button>
+          )}
         </div>
       ),
     },
@@ -305,7 +349,10 @@ export function TeamPage() {
   return (
     <div>
       <PageHeader title="Team Members" action={<Button onClick={openAdd}>Add Member</Button>} />
-      <p className="text-sm text-gray-500 mb-4">Manage who has access to your firm's tracker. Firm Admins have full access. Staff have limited access. Clients can only see their own data.</p>
+      <p className="text-sm text-gray-500 mb-3">Manage who has access to your firm's tracker. Firm Admins have full access. Staff have limited access. Clients can only see their own data.</p>
+      <div className="bg-amber-50 border border-amber-200 rounded-lg px-4 py-2.5 mb-4 text-xs text-amber-800">
+        To give a client access to their own portal, add them here with the <span className="font-semibold">Client</span> role and share their login credentials with them.
+      </div>
       <Card>{loading ? <LoadingSpinner /> : <Table columns={columns} data={users} emptyText="No team members found." />}</Card>
 
       {showModal && (
@@ -337,6 +384,26 @@ export function TeamPage() {
           <div className="flex justify-end gap-2 mt-2">
             <Button variant="secondary" onClick={() => setShowModal(false)}>Cancel</Button>
             <Button onClick={save} disabled={saving}>{saving ? "Saving..." : "Save"}</Button>
+          </div>
+        </Modal>
+      )}
+
+      {resetTarget && (
+        <Modal title={`Reset Password — ${resetTarget.name}`} onClose={() => setResetTarget(null)}>
+          <p className="text-sm text-gray-500 mb-4">
+            Set a new password for <span className="font-medium text-gray-800">{resetTarget.name}</span>.
+            Share it with them securely after resetting.
+          </p>
+          <FormField label="New Password" required>
+            <Input type="password" value={resetPw} onChange={(e) => setResetPw(e.target.value)} placeholder="Minimum 8 characters" autoFocus />
+          </FormField>
+          <FormField label="Confirm New Password" required>
+            <Input type="password" value={resetPwConfirm} onChange={(e) => setResetPwConfirm(e.target.value)} placeholder="Re-enter new password" />
+          </FormField>
+          {resetError && <div className="mb-3"><ErrorMessage message={resetError} /></div>}
+          <div className="flex justify-end gap-2 mt-2">
+            <Button variant="secondary" onClick={() => setResetTarget(null)}>Cancel</Button>
+            <Button onClick={doResetPw} disabled={resetSaving}>{resetSaving ? "Resetting..." : "Reset Password"}</Button>
           </div>
         </Modal>
       )}

@@ -11,12 +11,24 @@ from app.models.models import (
     Client, Compliance, Task, Query as QueryModel, User, UserRole,
     TaskStatus, QueryStatus, ComplianceStatus, AuditLog,
 )
+from pydantic import BaseModel, field_validator
 from app.schemas.schemas import (
     TaskCreate, TaskOut, TaskUpdate,
     QueryCreate, QueryOut, QueryReply,
     UserCreate, UserOut, UserUpdate,
     DashboardStats, PaginatedResponse, AuditLogOut,
 )
+
+
+class AdminPasswordReset(BaseModel):
+    new_password: str
+
+    @field_validator("new_password")
+    @classmethod
+    def check_length(cls, v):
+        if len(v) < 8:
+            raise ValueError("Password must be at least 8 characters")
+        return v
 from app.core.security import hash_password
 from app.services.audit import log_action
 
@@ -249,6 +261,24 @@ def update_user(
     db.commit()
     db.refresh(user)
     return user
+
+
+@users_router.post("/{user_id}/reset-password")
+def admin_reset_password(
+    user_id: int,
+    payload: AdminPasswordReset,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin),
+):
+    user = db.query(User).filter(User.id == user_id, User.firm_id == current_user.firm_id).first()
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found.")
+    if user.id == current_user.id:
+        raise HTTPException(status_code=400, detail="Use 'Change Password' to update your own password.")
+    user.hashed_password = hash_password(payload.new_password)
+    db.commit()
+    log_action(db, current_user, "admin_reset_password", "user", user.id, f"Admin reset password for {user.name}")
+    return {"message": f"Password reset successfully for {user.name}."}
 
 
 @users_router.delete("/{user_id}", status_code=204)

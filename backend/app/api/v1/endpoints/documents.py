@@ -1,11 +1,14 @@
+import mimetypes
 import os
 import uuid
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session, joinedload
 
 from app.api.v1.deps import get_current_user, require_staff_or_admin
+
 from app.core.config import settings
 from app.db.session import get_db
 from app.models.models import Client, Document, User, UserRole
@@ -108,3 +111,25 @@ def delete_document(
 
     db.delete(doc)
     db.commit()
+
+
+@router.get("/file/{document_id}")
+def download_document(
+    document_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    doc = db.query(Document).filter(
+        Document.id == document_id,
+        Document.firm_id == current_user.firm_id,
+    ).first()
+    if not doc:
+        raise HTTPException(status_code=404, detail="Document not found.")
+    if not os.path.exists(doc.file_path):
+        raise HTTPException(status_code=404, detail="File not found on server.")
+    mime_type, _ = mimetypes.guess_type(doc.file_name)
+    return FileResponse(
+        path=doc.file_path,
+        filename=doc.file_name,
+        media_type=mime_type or "application/octet-stream",
+    )

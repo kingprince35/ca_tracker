@@ -1,15 +1,37 @@
-fastapi
-uvicorn[standard]
-sqlalchemy
-alembic
-psycopg2-binary
-python-jose[cryptography]
-passlib[bcrypt]
-python-multipart
-pydantic[email]
-pydantic-settings
-python-dotenv
-aiofiles
-openpyxl
-httpx
+# CA Tracker — Backend Dependencies
+# Install with: pip install -r requirements.txt
+
+# Web framework
+fastapi==0.111.0
+uvicorn[standard]==0.30.1
+
+# Database
+sqlalchemy==2.0.31
+alembic==1.13.2
+psycopg2-binary==2.9.9
+
+# Auth & Security
+python-jose[cryptography]==3.3.0
+passlib[bcrypt]==1.7.4
 bcrypt==4.0.1
+
+# Request parsing
+python-multipart==0.0.9
+
+# Pydantic & settings
+pydantic[email]==2.7.4
+pydantic-settings==2.3.4
+python-dotenv==1.0.1
+
+# File handling
+aiofiles==23.2.1
+openpyxl==3.1.3
+
+# HTTP client
+httpx==0.27.0
+
+# AI Assistant
+groq==0.9.0
+
+# Rate limiting
+slowapi==0.1.9

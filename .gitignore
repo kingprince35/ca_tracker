@@ -17,13 +17,16 @@ env/
 .venv/
 .env/
 
-# ── Environment Variables (secrets) ──────────────────────────────────────────
+# ── Environment Variables (secrets — never commit these) ─────────────────────
 .env
 .env.local
 .env.production
 .env.staging
 backend/.env
 frontend/.env
+# .env.example files are safe to commit (no real secrets)
+!backend/.env.example
+!frontend/.env.example
 
 # ── Alembic ───────────────────────────────────────────────────────────────────
 # Keep migrations but ignore cache

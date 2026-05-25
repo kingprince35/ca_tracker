@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
-import { complianceApi, clientsApi, exportApi } from "@/services/api";
+import { complianceApi, clientsApi, exportApi, assistantApi } from "@/services/api";
 import { useAuth } from "@/context/AuthContext";
 import {
   PageHeader, Button, Card, Table, Badge, SearchBar, Modal,
@@ -52,6 +52,19 @@ export default function CompliancePage() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [exporting, setExporting] = useState(false);
+  const [reminderText, setReminderText] = useState<string | null>(null);
+  const [reminderLoading, setReminderLoading] = useState(false);
+  const [penaltyModal, setPenaltyModal] = useState(false);
+  const [penaltyForm, setPenaltyForm] = useState({ filing_type: "", days_late: "", tax_amount: "", turnover_lakh: "", income_above_5_lakh: "true" });
+  const [penaltyResult, setPenaltyResult] = useState<any>(null);
+  const [penaltyLoading, setPenaltyLoading] = useState(false);
+  const [penaltyError, setPenaltyError] = useState("");
+  const [noticeModal, setNoticeModal] = useState(false);
+  const [noticeText, setNoticeText] = useState("");
+  const [noticeResult, setNoticeResult] = useState<any>(null);
+  const [noticeLoading, setNoticeLoading] = useState(false);
+  const [sendingEmails, setSendingEmails] = useState(false);
+  const [emailResult, setEmailResult] = useState<any>(null);
 
   const PAGE_SIZE = 25;
 
@@ -131,6 +144,75 @@ export default function CompliancePage() {
 
   const set = (field: string) => (e: any) => setForm((p: any) => ({ ...p, [field]: e.target.value }));
 
+  const openPenaltyCalc = (row?: any) => {
+    setPenaltyForm({
+      filing_type: row?.compliance_type || "",
+      days_late: row ? String(Math.max(0, -Math.floor((new Date(row.due_date).getTime() - Date.now()) / 86400000))) : "",
+      tax_amount: "", turnover_lakh: "", income_above_5_lakh: "true",
+    });
+    setPenaltyResult(null);
+    setPenaltyError("");
+    setPenaltyModal(true);
+  };
+
+  const calcPenalty = async () => {
+    if (!penaltyForm.filing_type) { setPenaltyError("Select a filing type."); return; }
+    const days = parseInt(penaltyForm.days_late);
+    if (isNaN(days) || days < 0) { setPenaltyError("Enter valid days late (0 or more)."); return; }
+    setPenaltyLoading(true); setPenaltyError("");
+    try {
+      const res = await assistantApi.calculatePenalty({
+        filing_type: penaltyForm.filing_type,
+        days_late: days,
+        tax_amount: penaltyForm.tax_amount ? parseFloat(penaltyForm.tax_amount) : undefined,
+        turnover_lakh: penaltyForm.turnover_lakh ? parseFloat(penaltyForm.turnover_lakh) : undefined,
+        income_above_5_lakh: penaltyForm.income_above_5_lakh === "true",
+      });
+      setPenaltyResult(res.data);
+    } catch (e: any) {
+      setPenaltyError(e?.response?.data?.detail || "Calculation failed.");
+    } finally {
+      setPenaltyLoading(false);
+    }
+  };
+
+  const explainNotice = async () => {
+    if (!noticeText.trim() || noticeText.trim().length < 20) { alert("Please paste the full notice text."); return; }
+    setNoticeLoading(true); setNoticeResult(null);
+    try {
+      const res = await assistantApi.explainNotice(noticeText);
+      setNoticeResult(res.data);
+    } catch (e: any) {
+      alert(e?.response?.data?.detail || "Could not analyse notice.");
+    } finally {
+      setNoticeLoading(false);
+    }
+  };
+
+  const sendEmailReminders = async () => {
+    setSendingEmails(true); setEmailResult(null);
+    try {
+      const res = await assistantApi.sendReminders();
+      setEmailResult(res.data);
+    } catch (e: any) {
+      alert(e?.response?.data?.detail || "Failed to send reminders.");
+    } finally {
+      setSendingEmails(false);
+    }
+  };
+
+  const generateReminder = async (id: number) => {
+    setReminderLoading(true);
+    try {
+      const res = await assistantApi.generateReminder(id);
+      setReminderText(res.data.message);
+    } catch (e: any) {
+      alert(e?.response?.data?.detail || "Could not generate reminder.");
+    } finally {
+      setReminderLoading(false);
+    }
+  };
+
   const columns = [
     {
       key: "client", label: "Client",
@@ -157,9 +239,17 @@ export default function CompliancePage() {
       render: (v: string) => <span className="text-xs text-gray-500">{v || "—"}</span>,
     },
     {
-      key: "id", label: "Action",
+      key: "id", label: "Actions",
       render: (_: any, row: any) => (
-        <Button size="sm" variant="secondary" onClick={() => openEdit(row)}>Update</Button>
+        <div className="flex gap-2 flex-wrap">
+          <Button size="sm" variant="secondary" onClick={() => openEdit(row)}>Update</Button>
+          {row.status !== "Completed" && (
+            <Button size="sm" variant="ghost" onClick={() => generateReminder(row.id)}>Remind</Button>
+          )}
+          {row.status === "Overdue" && (
+            <Button size="sm" variant="ghost" onClick={() => openPenaltyCalc(row)}>Penalty</Button>
+          )}
+        </div>
       ),
     },
   ];
@@ -169,7 +259,18 @@ export default function CompliancePage() {
       <PageHeader
         title="Compliance Tracker"
         action={
-          <div className="flex gap-2">
+          <div className="flex gap-2 flex-wrap">
+            <Button variant="ghost" onClick={() => { setNoticeText(""); setNoticeResult(null); setNoticeModal(true); }}>
+              Notice Explainer
+            </Button>
+            <Button variant="ghost" onClick={() => openPenaltyCalc()}>
+              Penalty Calculator
+            </Button>
+            {(isAdmin || isStaff) && (
+              <Button variant="secondary" onClick={sendEmailReminders} disabled={sendingEmails}>
+                {sendingEmails ? "Sending..." : "Send Email Reminders"}
+              </Button>
+            )}
             <Button variant="secondary" onClick={handleExport} disabled={exporting}>
               {exporting ? "Downloading..." : "Download Excel"}
             </Button>
@@ -202,6 +303,188 @@ export default function CompliancePage() {
         {loading ? <LoadingSpinner /> : <Table columns={columns} data={items} emptyText="No compliance records found." />}
         <Pagination page={page} totalPages={Math.ceil(total / PAGE_SIZE)} onPageChange={setPage} />
       </Card>
+
+      {reminderLoading && (
+        <Modal title="Generating Reminder..." onClose={() => {}}>
+          <div className="flex justify-center py-8"><LoadingSpinner /></div>
+        </Modal>
+      )}
+
+      {reminderText && (
+        <Modal title="AI Reminder Message" onClose={() => setReminderText(null)}>
+          <p className="text-xs text-gray-500 mb-3">Copy and send this via WhatsApp, SMS, or email to your client.</p>
+          <div className="bg-gray-50 border border-gray-200 rounded-lg p-4 text-sm text-gray-800 leading-relaxed mb-4 whitespace-pre-wrap">
+            {reminderText}
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => { navigator.clipboard.writeText(reminderText!); alert("Copied!"); }}>
+              Copy to Clipboard
+            </Button>
+            <Button variant="secondary" onClick={() => setReminderText(null)}>Close</Button>
+          </div>
+        </Modal>
+      )}
+
+      {/* Email reminders result */}
+      {emailResult && (
+        <Modal title="Email Reminders Sent" onClose={() => setEmailResult(null)}>
+          {!emailResult.email_configured && (
+            <div className="bg-amber-50 border border-amber-200 rounded-lg p-3 mb-4 text-sm text-amber-800">
+              SMTP not configured in .env — emails were not actually sent. Configure SMTP_HOST, SMTP_USERNAME, SMTP_PASSWORD, EMAIL_FROM to enable real emails.
+            </div>
+          )}
+          <div className="grid grid-cols-3 gap-3 mb-4">
+            {[["Sent", emailResult.sent, "text-green-600"], ["Skipped", emailResult.skipped, "text-amber-600"], ["No Email", emailResult.no_email, "text-gray-500"]].map(([label, val, cls]) => (
+              <div key={String(label)} className="bg-gray-50 rounded-lg p-3 text-center">
+                <div className={`text-2xl font-semibold ${cls}`}>{val}</div>
+                <div className="text-xs text-gray-500">{label}</div>
+              </div>
+            ))}
+          </div>
+          {/* Show first error reason if all failed */}
+          {emailResult.sent === 0 && emailResult.skipped > 0 && emailResult.results[0]?.error && (
+            <div className="bg-red-50 border border-red-200 rounded-lg p-3 mb-3 text-xs text-red-800">
+              <strong>Error:</strong> {emailResult.results[0].error}
+            </div>
+          )}
+          <div className="max-h-48 overflow-y-auto">
+            {emailResult.results.map((r: any, i: number) => (
+              <div key={i} className="py-1.5 border-b border-gray-50">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="text-gray-700 font-medium">{r.client}</span>
+                  <span className="text-gray-500 mx-2 flex-1 truncate">{r.filing}</span>
+                  <span className={r.status === "sent" ? "text-green-600" : r.status === "no_email" ? "text-gray-400" : "text-red-600 font-medium"}>{r.status}</span>
+                </div>
+                {r.error && <div className="text-xs text-red-500 mt-0.5 pl-0 truncate">{r.error}</div>}
+              </div>
+            ))}
+          </div>
+          <div className="flex justify-end mt-4">
+            <Button variant="secondary" onClick={() => setEmailResult(null)}>Close</Button>
+          </div>
+        </Modal>
+      )}
+
+      {/* Penalty Calculator */}
+      {penaltyModal && (
+        <Modal title="Penalty Calculator" onClose={() => setPenaltyModal(false)}>
+          <p className="text-xs text-gray-500 mb-4">Calculate estimated late filing penalties under Indian tax laws.</p>
+          <FormField label="Filing Type" required>
+            <Select value={penaltyForm.filing_type} onChange={(e) => setPenaltyForm(p => ({ ...p, filing_type: e.target.value }))}>
+              <option value="">Select filing type</option>
+              {COMPLIANCE_TYPES.map((t) => <option key={t}>{t}</option>)}
+            </Select>
+          </FormField>
+          <FormField label="Days Late" required>
+            <Input type="number" value={penaltyForm.days_late} onChange={(e) => setPenaltyForm(p => ({ ...p, days_late: e.target.value }))} placeholder="e.g. 30" />
+          </FormField>
+          <FormField label="Tax / TDS Amount (Rs.)">
+            <Input type="number" value={penaltyForm.tax_amount} onChange={(e) => setPenaltyForm(p => ({ ...p, tax_amount: e.target.value }))} placeholder="For interest calculation (optional)" />
+          </FormField>
+          <FormField label="Annual Turnover (Lakh Rs.)">
+            <Input type="number" value={penaltyForm.turnover_lakh} onChange={(e) => setPenaltyForm(p => ({ ...p, turnover_lakh: e.target.value }))} placeholder="For GST Annual Return cap (optional)" />
+          </FormField>
+          {penaltyForm.filing_type.toLowerCase().includes("itr") && (
+            <FormField label="Income above Rs.5 Lakh?">
+              <Select value={penaltyForm.income_above_5_lakh} onChange={(e) => setPenaltyForm(p => ({ ...p, income_above_5_lakh: e.target.value }))}>
+                <option value="true">Yes (Rs.5,000 fee)</option>
+                <option value="false">No (Rs.1,000 fee)</option>
+              </Select>
+            </FormField>
+          )}
+          {penaltyError && <div className="mb-3"><ErrorMessage message={penaltyError} /></div>}
+          <div className="flex justify-end gap-2 mb-4">
+            <Button variant="secondary" onClick={() => setPenaltyModal(false)}>Cancel</Button>
+            <Button onClick={calcPenalty} disabled={penaltyLoading}>{penaltyLoading ? "Calculating..." : "Calculate"}</Button>
+          </div>
+
+          {penaltyResult && (
+            <div className="border-t border-gray-100 pt-4">
+              <div className="bg-red-50 border border-red-200 rounded-lg p-3 mb-3">
+                <div className="text-xs text-red-600 mb-1">Total Estimated Penalty</div>
+                <div className="text-2xl font-bold text-red-700">Rs. {penaltyResult.total_penalty.toLocaleString("en-IN")}</div>
+              </div>
+              <div className="space-y-2 mb-3">
+                {penaltyResult.breakdown.map((b: any, i: number) => (
+                  <div key={i} className="bg-gray-50 rounded-lg p-3">
+                    <div className="flex justify-between items-start">
+                      <div className="text-xs font-medium text-gray-800">{b.item}</div>
+                      <div className="text-sm font-semibold text-gray-900 ml-2">Rs. {b.amount.toLocaleString("en-IN")}</div>
+                    </div>
+                    <div className="text-xs text-gray-400 mt-0.5">{b.note}</div>
+                  </div>
+                ))}
+              </div>
+              <div className="bg-blue-50 border border-blue-200 rounded-lg p-3 text-xs text-blue-800">
+                <span className="font-medium">AI Note: </span>{penaltyResult.ai_note}
+              </div>
+              <p className="text-xs text-gray-400 mt-2">Note: These are estimates. Actual penalties may vary. Please verify with your CA.</p>
+            </div>
+          )}
+        </Modal>
+      )}
+
+      {/* Notice Explainer */}
+      {noticeModal && (
+        <Modal title="Notice Explainer" onClose={() => setNoticeModal(false)}>
+          <p className="text-xs text-gray-500 mb-3">Paste the full text of a government notice (GST, Income Tax, TDS, ROC, etc.) and get a plain-English explanation.</p>
+          {!noticeResult ? (
+            <>
+              <FormField label="Notice Text" required>
+                <textarea
+                  className="w-full border border-gray-200 rounded-lg p-3 text-sm text-gray-800 h-40 resize-none focus:outline-none focus:ring-2 focus:ring-brand-300"
+                  value={noticeText}
+                  onChange={(e) => setNoticeText(e.target.value)}
+                  placeholder="Paste the complete notice text here..."
+                />
+              </FormField>
+              <div className="flex justify-end gap-2">
+                <Button variant="secondary" onClick={() => setNoticeModal(false)}>Cancel</Button>
+                <Button onClick={explainNotice} disabled={noticeLoading}>{noticeLoading ? "Analysing..." : "Explain Notice"}</Button>
+              </div>
+            </>
+          ) : (
+            <div>
+              <div className="flex items-center justify-between mb-4">
+                <div>
+                  <span className="text-xs text-gray-500">Notice Type</span>
+                  <div className="font-semibold text-gray-900">{noticeResult.notice_type}</div>
+                </div>
+                <span className={`text-xs px-2 py-1 rounded-full font-medium ${
+                  noticeResult.urgency === "Critical" ? "bg-red-100 text-red-700" :
+                  noticeResult.urgency === "High" ? "bg-orange-100 text-orange-700" :
+                  noticeResult.urgency === "Medium" ? "bg-amber-100 text-amber-700" : "bg-green-100 text-green-700"
+                }`}>{noticeResult.urgency} Urgency</span>
+              </div>
+              <div className="bg-blue-50 rounded-lg p-3 mb-3 text-sm text-blue-900">{noticeResult.plain_explanation}</div>
+              {noticeResult.key_points?.length > 0 && (
+                <div className="mb-3">
+                  <div className="text-xs font-medium text-gray-600 mb-2">Key Points</div>
+                  <ul className="space-y-1">
+                    {noticeResult.key_points.map((p: string, i: number) => (
+                      <li key={i} className="text-xs text-gray-700 flex gap-2"><span className="text-brand-500">•</span>{p}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              <div className="grid grid-cols-2 gap-3 mb-3">
+                <div className="bg-red-50 rounded-lg p-3">
+                  <div className="text-xs text-red-600 font-medium mb-1">Reply Deadline</div>
+                  <div className="text-sm text-red-800">{noticeResult.reply_deadline}</div>
+                </div>
+                <div className="bg-green-50 rounded-lg p-3">
+                  <div className="text-xs text-green-600 font-medium mb-1">Recommended Action</div>
+                  <div className="text-sm text-green-800">{noticeResult.recommended_action}</div>
+                </div>
+              </div>
+              <div className="flex justify-end gap-2">
+                <Button variant="secondary" onClick={() => setNoticeResult(null)}>Analyse Another</Button>
+                <Button variant="secondary" onClick={() => setNoticeModal(false)}>Close</Button>
+              </div>
+            </div>
+          )}
+        </Modal>
+      )}
 
       {showModal && (
         <Modal title={editing ? "Update Filing Status" : "Add New Filing"} onClose={() => setShowModal(false)}>

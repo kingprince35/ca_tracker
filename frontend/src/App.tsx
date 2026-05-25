@@ -22,12 +22,16 @@ class ErrorBoundary extends Component<{ children: ReactNode }, { error: string |
 }
 import { AppLayout } from "@/components/layout/AppLayout";
 import LoginPage from "@/pages/LoginPage";
+import RegisterPage from "@/pages/RegisterPage";
+import ForgotPasswordPage from "@/pages/ForgotPasswordPage";
+import ResetPasswordPage from "@/pages/ResetPasswordPage";
 import DashboardPage from "@/pages/DashboardPage";
 import ClientsPage from "@/pages/ClientsPage";
 import CompliancePage from "@/pages/CompliancePage";
 import {
   TasksPage, QueriesPage, TeamPage, DocumentsPage, AuditPage,
 } from "@/pages/OtherPages";
+import SuperAdminPage from "@/pages/SuperAdminPage";
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const { user } = useAuth();
@@ -49,6 +53,13 @@ function StaffOrAdminRoute({ children }: { children: React.ReactNode }) {
   return <AppLayout>{children}</AppLayout>;
 }
 
+function SuperAdminRoute({ children }: { children: React.ReactNode }) {
+  const { user } = useAuth();
+  if (!user) return <Navigate to="/login" replace />;
+  if (user.role !== "super_admin") return <Navigate to="/dashboard" replace />;
+  return <AppLayout>{children}</AppLayout>;
+}
+
 export default function App() {
   return (
     <ErrorBoundary>
@@ -56,14 +67,18 @@ export default function App() {
       <BrowserRouter>
         <Routes>
           <Route path="/login" element={<LoginPage />} />
+          <Route path="/register" element={<RegisterPage />} />
+          <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+          <Route path="/reset-password" element={<ResetPasswordPage />} />
           <Route path="/dashboard" element={<ProtectedRoute><DashboardPage /></ProtectedRoute>} />
-          <Route path="/clients" element={<ProtectedRoute><ClientsPage /></ProtectedRoute>} />
+          <Route path="/clients" element={<StaffOrAdminRoute><ClientsPage /></StaffOrAdminRoute>} />
           <Route path="/compliance" element={<ProtectedRoute><CompliancePage /></ProtectedRoute>} />
           <Route path="/tasks" element={<StaffOrAdminRoute><TasksPage /></StaffOrAdminRoute>} />
           <Route path="/queries" element={<ProtectedRoute><QueriesPage /></ProtectedRoute>} />
           <Route path="/documents" element={<ProtectedRoute><DocumentsPage /></ProtectedRoute>} />
           <Route path="/team" element={<AdminRoute><TeamPage /></AdminRoute>} />
           <Route path="/audit" element={<AdminRoute><AuditPage /></AdminRoute>} />
+          <Route path="/superadmin" element={<SuperAdminRoute><SuperAdminPage /></SuperAdminRoute>} />
           <Route path="/" element={<Navigate to="/dashboard" replace />} />
           <Route path="*" element={<Navigate to="/dashboard" replace />} />
         </Routes>

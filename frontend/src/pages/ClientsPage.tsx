@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
-import { clientsApi } from "@/services/api";
+import { clientsApi, assistantApi } from "@/services/api";
 import { useAuth } from "@/context/AuthContext";
 import {
   PageHeader, Button, Card, Table, Badge, SearchBar, Modal,
@@ -29,6 +29,9 @@ export default function ClientsPage() {
   const [form, setForm] = useState<any>(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [summaryData, setSummaryData] = useState<{ summary: string; stats: Record<string, number>; clientName: string } | null>(null);
+  const [summaryLoading, setSummaryLoading] = useState(false);
+  const [healthScores, setHealthScores] = useState<Record<number, any>>({});
 
   const PAGE_SIZE = 20;
 
@@ -114,6 +117,26 @@ export default function ClientsPage() {
 
   const set = (field: string) => (e: any) => setForm((p: any) => ({ ...p, [field]: e.target.value }));
 
+  const loadHealthScore = async (clientId: number) => {
+    if (healthScores[clientId]) return;
+    try {
+      const res = await assistantApi.healthScore(clientId);
+      setHealthScores(p => ({ ...p, [clientId]: res.data }));
+    } catch { /* silently ignore */ }
+  };
+
+  const openSummary = async (client: any) => {
+    setSummaryLoading(true);
+    try {
+      const res = await assistantApi.clientSummary(client.id);
+      setSummaryData({ ...res.data, clientName: client.name });
+    } catch (e: any) {
+      alert(e?.response?.data?.detail || "Could not generate summary.");
+    } finally {
+      setSummaryLoading(false);
+    }
+  };
+
   const columns = [
     {
       key: "name", label: "Client Name",
@@ -135,15 +158,37 @@ export default function ClientsPage() {
       key: "status", label: "Status",
       render: (v: string) => <Badge label={v} />,
     },
-    ...(isAdmin ? [{
+    {
+      key: "health", label: "Health Score",
+      render: (_: any, row: any) => {
+        const hs = healthScores[row.id];
+        if (!hs) return (
+          <button
+            onClick={() => loadHealthScore(row.id)}
+            className="text-xs text-brand-500 hover:underline bg-transparent border-none cursor-pointer p-0"
+          >Load</button>
+        );
+        const color = hs.grade === "A" ? "bg-green-100 text-green-700" :
+                      hs.grade === "B" ? "bg-blue-100 text-blue-700" :
+                      hs.grade === "C" ? "bg-amber-100 text-amber-700" : "bg-red-100 text-red-700";
+        return (
+          <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium ${color}`}>
+            <span className="font-bold">{hs.grade}</span>
+            <span>{hs.score}</span>
+          </span>
+        );
+      },
+    },
+    {
       key: "id", label: "Actions",
       render: (_: any, row: any) => (
         <div className="flex gap-2">
-          <Button size="sm" variant="secondary" onClick={() => openEdit(row)}>Edit</Button>
-          <Button size="sm" variant="danger" onClick={() => del(row)}>Delete</Button>
+          {isAdmin && <Button size="sm" variant="secondary" onClick={() => openEdit(row)}>Edit</Button>}
+          {isAdmin && <Button size="sm" variant="danger" onClick={() => del(row)}>Delete</Button>}
+          <Button size="sm" variant="ghost" onClick={() => openSummary(row)}>AI Summary</Button>
         </div>
       ),
-    }] : []),
+    },
   ];
 
   return (
@@ -167,6 +212,39 @@ export default function ClientsPage() {
         {loading ? <LoadingSpinner /> : <Table columns={columns} data={clients} onRowClick={isAdmin ? openEdit : undefined} emptyText="No clients found. Add your first client to get started." />}
         <Pagination page={page} totalPages={Math.ceil(total / PAGE_SIZE)} onPageChange={setPage} />
       </Card>
+
+      {summaryLoading && (
+        <Modal title="Generating Summary..." onClose={() => setSummaryLoading(false)}>
+          <div className="flex justify-center py-8"><LoadingSpinner /></div>
+        </Modal>
+      )}
+
+      {summaryData && (
+        <Modal title={`Compliance Summary — ${summaryData.clientName}`} onClose={() => setSummaryData(null)} width="max-w-lg">
+          <div className="grid grid-cols-4 gap-2 mb-4">
+            {[
+              { label: "Overdue", v: summaryData.stats.overdue, color: "text-red-600" },
+              { label: "Pending", v: summaryData.stats.pending, color: "text-amber-600" },
+              { label: "In Progress", v: summaryData.stats.in_progress, color: "text-blue-600" },
+              { label: "Completed", v: summaryData.stats.completed, color: "text-green-600" },
+            ].map((s) => (
+              <div key={s.label} className="bg-gray-50 rounded-lg p-2 text-center">
+                <div className={`text-xl font-bold ${s.color}`}>{s.v}</div>
+                <div className="text-xs text-gray-500">{s.label}</div>
+              </div>
+            ))}
+          </div>
+          <div className="bg-brand-50 border border-brand-100 rounded-lg p-4 text-sm text-gray-700 leading-relaxed mb-4">
+            {summaryData.summary}
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => { navigator.clipboard.writeText(summaryData!.summary); alert("Copied!"); }}>
+              Copy Summary
+            </Button>
+            <Button variant="secondary" onClick={() => setSummaryData(null)}>Close</Button>
+          </div>
+        </Modal>
+      )}
 
       {showModal && (
         <Modal title={editing ? "Edit Client Details" : "Add New Client"} onClose={() => setShowModal(false)} width="max-w-2xl">
